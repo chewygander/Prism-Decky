@@ -92,12 +92,24 @@ function Content() {
   const [busy,setBusy]=useState(false);
   const [artFailed,setArtFailed]=useState('');
   const [volumeDraft,setVolumeDraft]=useState(null);
-  const volumeTarget=useRef(null),volumeSending=useRef(false),volumeRevision=useRef(0),volumeInput=useRef(null);
+  const volumeTarget=useRef(null),volumeSending=useRef(false),volumeRevision=useRef(0),volumeInput=useRef(null),volumeAck=useRef(null);
   const pending=useRef(false),actionPending=useRef(false),mounted=useRef(true);
   const visible=typeof useQuickAccessVisible==='function'?useQuickAccessVisible():true;
   function absorb(result){
     if(!mounted.current)return;
     if(result.status==='error'){setMessage(result.message);return;}
+    const ack=volumeAck.current;
+    if(result.status==='connected'&&result.player&&ack){
+      if(result.player.volume===ack.value||Date.now()>=ack.until){
+        volumeAck.current=null;
+      }else{
+        // A successful command sets the engine immediately, but Prism publishes
+        // its PlayerState asynchronously. Ignore a short-lived stale snapshot.
+        result={...result,player:{...result.player,volume:ack.value}};
+      }
+    }else if(result.status!=='connected'){
+      volumeAck.current=null;
+    }
     setRemote(result);
     if(result.message&&result.status==='connected')setMessage(result.message);
   }
@@ -139,8 +151,10 @@ function Content() {
         if(result.status!=='connected'||!Number.isFinite(result.player?.volume)){
           throw new Error(result.message||'Prism could not adjust the volume.');
         }
-        // Merge only volume, never replace newer playback or queue state.
-        if(mounted.current)setRemote(previous=>previous.player?{...previous,player:{...previous.player,volume:result.player.volume}}:previous);
+        // The bridge acknowledged the command, not necessarily the new
+        // published PlayerState. Keep the requested volume until reconciliation.
+        volumeAck.current={value:next,until:Date.now()+4000};
+        if(mounted.current)setRemote(previous=>previous.player?{...previous,player:{...previous.player,volume:next}}:previous);
         if(volumeTarget.current===next)volumeTarget.current=null;
       }
     }catch(error){
@@ -172,7 +186,7 @@ function Content() {
   // GamepadButton.DIR_LEFT=11, DIR_RIGHT=12 (Decky FooterLegend API).
   const adjustVolume=delta=>{
     if(!connected||busy)return;
-    const current=volumeInput.current??volume;
+    const current=volumeInput.current??volumeAck.current?.value??volume;
     const next=Math.max(0,Math.min(100,current+delta));
     if(next!==current)changeVolume(next);
   };

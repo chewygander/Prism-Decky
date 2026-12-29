@@ -29,3 +29,7 @@ Volume responds immediately to controller input without disabling the slider or 
 ## Preview 6
 
 Replaced the Steam slider with a direct controller volume stepper and progress meter. Focus either volume button, press left/right to adjust, or press select on the minus/plus button; touch buttons work too. Volume changes use one authenticated local bridge call rather than a preliminary state request. Uses Yigder’s original Prism icon from the native Linux package (resized for the plugin). The Flatpak and playback launcher are unchanged.
+
+## Preview 7
+
+Keep an acknowledged volume target displayed while Prism asynchronously publishes its updated player state. Old bridge replies and polls no longer briefly undo the adjustment; the normal state refresh reconciles once it matches or after a four-second grace period. Failed requests still return to the last acknowledged value. No changes to the Flatpak, playback, or background service.
