@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 const calls=[];
 const invoked=[];
+const volumeReplies=[];
 let slots=[],refs=[],si=0,ri=0;
 const track={title:'Example track',artist:'Example artist',art:null};
 const player={song:track,positionMs:25000,durationMs:100000,playing:false,buffering:false,volume:70,shuffle:false,repeat:0,liked:false,canPrevious:true,canNext:true,queue:[{index:1,song:{title:'Next example',artist:'Example artist'}}]};
@@ -13,11 +14,13 @@ globalThis.SP_REACT={
   useRef:current=>{const i=ri++;return refs[i]??(refs[i]={current});}
 };
 globalThis.DFL=Object.fromEntries(['ButtonItem','DialogButton','PanelSection','PanelSectionRow','TextField','Focusable','SliderField'].map(x=>[x,x]));
+globalThis.DFL.SliderField=function SliderField(){};
 globalThis.window={__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit:{
   connect(version,name){
     assert.equal(version,2);assert.equal(name,'Prism Decky');
     return {callable:route=>{calls.push(route);return async(...args)=>{
       invoked.push([route,...args]);
+      if(route==='control'&&args[0]==='volume')return new Promise(resolve=>volumeReplies.push(resolve));
       if(route==='library')return {status:'library',songs:[{index:0,...track}],playlists:[{index:0,title:'Examples'}]};
       if(route==='playlist'||route==='search')return {status:'results',songs:[{index:0,...track}]};
       return connected;
@@ -42,6 +45,37 @@ assert.deepEqual(invoked.at(-1),['control','play',null]);
 ui=render();
 assert.ok(byLabel(ui,'Play'));
 assert.ok(byLabel(ui,'Your playlists'));
+const slider=node=>find(node,x=>x.type===globalThis.DFL.SliderField);
+assert.equal(slider(ui).props.value,70);
+slider(ui).props.onChange(65);
+ui=render();
+assert.equal(slider(ui).props.value,65);
+assert.equal(slider(ui).props.disabled,false);
+slider(ui).props.onChange(60);
+ui=render();
+slider(ui).props.onChange(55);
+ui=render();
+assert.equal(slider(ui).props.value,55);
+assert.equal(volumeReplies.length,1);
+volumeReplies.shift()({...connected,player:{...player,volume:65}});
+await pause();
+assert.deepEqual(invoked.at(-1),['control','volume',55]);
+ui=render();
+assert.equal(slider(ui).props.value,55);
+assert.equal(slider(ui).props.disabled,false);
+volumeReplies.shift()({...connected,player:{...player,volume:55}});
+await pause();
+ui=render();
+assert.equal(slider(ui).props.value,55);
+slider(ui).props.onChange(50);
+ui=render();
+assert.equal(slider(ui).props.value,50);
+volumeReplies.shift()({status:'error',message:'Test volume error'});
+await pause();
+ui=render();
+assert.equal(slider(ui).props.value,55);
+assert.ok(find(ui,x=>x.props?.role==='status'&&x.children.includes('Test volume error')));
+
 assert.equal(byLabel(ui,'Open full Prism'),undefined);
 byLabel(ui,'Playback options').props.onClick();
 ui=render();

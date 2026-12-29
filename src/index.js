@@ -83,6 +83,8 @@ function Content() {
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
   const [artFailed,setArtFailed]=useState('');
+  const [volumeDraft,setVolumeDraft]=useState(null);
+  const volumeTarget=useRef(null),volumeSending=useRef(false),volumeRevision=useRef(0);
   const pending=useRef(false),actionPending=useRef(false),mounted=useRef(true);
   const visible=typeof useQuickAccessVisible==='function'?useQuickAccessVisible():true;
   function absorb(result){
@@ -92,10 +94,11 @@ function Content() {
     if(result.message&&result.status==='connected')setMessage(result.message);
   }
   async function refresh(){
-    if(pending.current||actionPending.current)return;
+    if(pending.current||actionPending.current||volumeSending.current)return;
     pending.current=true;
-    try{const result=await getState();if(!actionPending.current)absorb(result);}
-    catch{if(mounted.current)setRemote({status:'offline',message:'Decky backend unavailable. Try reloading the plugin.'});}
+    const revision=volumeRevision.current;
+    try{const result=await getState();if(!actionPending.current&&!volumeSending.current&&revision===volumeRevision.current)absorb(result);}
+    catch{if(mounted.current&&!volumeSending.current&&revision===volumeRevision.current)setRemote({status:'offline',message:'Decky backend unavailable. Try reloading the plugin.'});}
     finally{pending.current=false;}
   }
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
@@ -108,12 +111,43 @@ function Content() {
     finally{actionPending.current=false;if(mounted.current)setBusy(false);}
   }
   const send=(a,v=null)=>operate(()=>control(a,v));
+  // Keep the native slider interactive while Prism confirms volume changes.
+  // Only one request is in flight; rapid D-pad repeats replace the queued target.
+  async function changeVolume(value){
+    if(!Number.isFinite(value))return;
+    const target=Math.min(100,Math.max(0,Math.round(value)));
+    volumeRevision.current++;
+    volumeTarget.current=target;
+    setVolumeDraft(target);
+    if(volumeSending.current)return;
+    volumeSending.current=true;
+    setMessage('');
+    try{
+      while(volumeTarget.current!==null){
+        const next=volumeTarget.current;
+        volumeTarget.current=null;
+        const result=await control('volume',next);
+        if(result.status!=='connected'||!Number.isFinite(result.player?.volume)){
+          throw new Error(result.message||'Prism could not adjust the volume.');
+        }
+        // Merge only volume, never replace newer playback or queue state.
+        if(mounted.current)setRemote(previous=>previous.player?{...previous,player:{...previous.player,volume:result.player.volume}}:previous);
+        if(volumeTarget.current===next)volumeTarget.current=null;
+      }
+    }catch(error){
+      volumeTarget.current=null;
+      if(mounted.current)setMessage(error instanceof Error?error.message:'Prism could not adjust the volume.');
+    }finally{
+      volumeSending.current=false;
+      if(mounted.current)setVolumeDraft(null);
+    }
+  }
   const p=remote.player;
   const song=p?.song;
   const connected=remote.status==='connected'&&Boolean(p);
   const playing=connected&&p.playing;
   const progress=p?.durationMs?100*p.positionMs/p.durationMs:0;
-  const volume=p?.volume??0;
+  const volume=volumeDraft??p?.volume??0;
   const noTrack=!connected||!song;
   const status=busy&&!connected?'Starting Prism…':connected?(p.buffering?'Buffering…':playing?'Playing':song?'Paused':'Ready'):'Background player';
   const goto=(next)=>{setMessage('');setBrowse(null);setPage(next);};
@@ -124,8 +158,8 @@ function Content() {
   const pageHeader=(title)=>h(Focusable,{className:'pm-pagehead'},btn('back','Back',back,busy),h('span',null,title));
   const alert=message?h('div',{className:'pm-alert',role:'status'},message):remote.status==='offline'?h('div',{className:'pm-alert'},remote.message):null;
   const volumeControl=connected&&typeof SliderField==='function'?
-    h('div',{style:{margin:'10px 0 0'}},h(SliderField,{label:'Prism volume',value:volume,min:0,max:100,step:5,showValue:true,valueSuffix:'%',disabled:busy,onChange:v=>send('volume',Math.round(v))})):
-    h(Focusable,{className:'pm-volume'},icon('volume',18),h('div',{className:'pm-volume-track'},meter(volume)),h('span',{className:'pm-muted'},connected?volume+'%':'—'),btn('minus','Lower volume',()=>send('volume',Math.max(0,volume-5)),busy||!connected||volume===0),btn('plus','Raise volume',()=>send('volume',Math.min(100,volume+5)),busy||!connected||volume===100));
+    h('div',{style:{margin:'10px 0 0'}},h(SliderField,{label:'Prism volume',value:volume,min:0,max:100,step:5,showValue:true,valueSuffix:'%',disabled:busy,onChange:changeVolume})):
+    h(Focusable,{className:'pm-volume'},icon('volume',18),h('div',{className:'pm-volume-track'},meter(volume)),h('span',{className:'pm-muted'},connected?volume+'%':'—'),btn('minus','Lower volume',()=>changeVolume(Math.max(0,volume-5)),busy||!connected||volume===0),btn('plus','Raise volume',()=>changeVolume(Math.min(100,volume+5)),busy||!connected||volume===100));
   let body;
   if(page==='home'){
     body=h(React.Fragment,null,

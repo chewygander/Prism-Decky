@@ -21,3 +21,7 @@ A redesigned music panel with larger centered cover art, five compact playback c
 ## Preview 4
 
 Removed Open full Prism and Hide full Prism from the Decky panel because Gaming Mode does not reliably foreground a background-started window. Stop Prism remains in Playback options. No changes to the background launcher, bridge, or Flatpak.
+
+## Preview 5
+
+Volume responds immediately to controller input without disabling the slider or waiting for the bridge. Rapid adjustments coalesce into a single latest pending value; failed requests revert to the last confirmed volume. No launcher or Flatpak changes.
