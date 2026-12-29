@@ -9,3 +9,7 @@ Open the panel in Gaming Mode. Play / resume automatically starts Prism without 
 No browser pairing or additional LAN port is needed. The bridge listens only on 127.0.0.1, uses a per-process random token in a mode-0600 file, and reuses Prism's own player and account. Normal Prism browser remote settings are unchanged. The existing keyring must be available to Prism in Gaming Mode; no credentials are copied or stored by the plugin.
 
 Automated protocol and UI smoke tests are not Steam hardware tests. Test desktop launch, Gaming Mode launch, saved queue, search, playback through a game, library and account persistence, closing and reopening the QAM, and Stop Prism. If the app cannot start, inspect `journalctl --user -u prism-decky-background -n 100 --no-pager` (redact personal data before sharing). If the keyring is unavailable, verify sign-in using Prism's full UI as before.
+
+## Preview 2
+
+Automatic launch now prefers the active Steam X11 display over stale Desktop Mode variables. Startup errors identify display, keyring, or service-exit problems without exposing the raw journal. The matching Flatpak Background Preview 1 is unchanged. If launching still fails, after the attempt run `journalctl --user -u prism-decky-background.service -b -n 40 --no-pager` in Konsole. Redact personal information before sharing.

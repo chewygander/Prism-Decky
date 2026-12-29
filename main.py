@@ -285,6 +285,96 @@ class Background:
                    DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(runtime / "bus"))
         return env
 
+    # Decky is a service, not a child of Steam. It can have no DISPLAY, or one
+    # inherited from a previous Desktop Mode session. Prefer live Steam's Xwayland.
+    GRAPHICS_KEYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "GAMESCOPE_WAYLAND_DISPLAY",
+                     "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE",
+                     "SteamDeck", "PULSE_SERVER", "PIPEWIRE_REMOTE")
+
+    @classmethod
+    def graphics_values(cls, raw, sep):
+        allowed = set(cls.GRAPHICS_KEYS)
+        result = {}
+        for item in raw.split(sep):
+            key, mark, value = item.partition("=")
+            if mark and key in allowed and value and len(value) <= 4096 and "\n" not in value:
+                result[key] = value
+        return result
+
+    @staticmethod
+    def live_display(value):
+        match = re.fullmatch(r":([0-9]+)(?:\.[0-9]+)?", value or "")
+        return bool(match and Path("/tmp/.X11-unix", "X" + match.group(1)).exists())
+
+    def steam_graphics(self, proc=Path("/proc")):
+        candidates = []
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if entry.stat().st_uid != self.uid or (entry / "comm").read_text().strip() not in ("steam", "steamwebhelper"):
+                    continue
+                # Read only same-user Steam's environment, keep only the allowlisted
+                # display/audio fields. Never log the environment or other values.
+                data = self.graphics_values((entry / "environ").read_bytes().decode("utf-8", "replace"), "\0")
+                if not data.get("DISPLAY"):
+                    continue
+                gaming = ("gamescope" in data.get("XDG_CURRENT_DESKTOP", "").lower()
+                          or "gamescope" in data.get("XDG_SESSION_DESKTOP", "").lower()
+                          or bool(data.get("GAMESCOPE_WAYLAND_DISPLAY")))
+                rank = (self.live_display(data["DISPLAY"]), gaming, (entry / "comm").read_text().strip() == "steam")
+                candidates.append((rank, data))
+            except (OSError, ValueError):
+                continue
+        return max(candidates, key=lambda item: item[0])[1] if candidates else {}
+
+    def launch_graphics(self, env):
+        try:
+            manager = subprocess.check_output(["systemctl", "--user", "show-environment"], env=env, timeout=5,
+                                              stderr=subprocess.DEVNULL, text=True)
+            manager = self.graphics_values(manager, "\n")
+        except (OSError, subprocess.SubprocessError):
+            manager = {}
+        try:
+            steam = self.steam_graphics()
+        except OSError:
+            steam = {}
+        inherited = {k: env[k] for k in self.GRAPHICS_KEYS if env.get(k)}
+        # Prefer Steam's actual local X display when present. Do not mix an
+        # Xauthority from a different session with its display.
+        choices = (steam, manager, inherited)
+        chosen = next((g for g in choices if self.live_display(g.get("DISPLAY"))), None)
+        if chosen is None:
+            chosen = next((g for g in choices if g.get("DISPLAY")), None)
+        if not chosen:
+            raise RemoteError("No graphical session found. Prism needs the active Gaming Mode X11 display.")
+        return chosen
+
+    def unit_state(self, env):
+        try:
+            return subprocess.run(["systemctl", "--user", "is-active", UNIT+".service"],
+                                  env=env, timeout=4, capture_output=True, text=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return "unknown"
+
+    def launch_failure(self, env):
+        # Do not return raw logs to frontend; they can contain paths or personal data.
+        try:
+            log = subprocess.check_output(["journalctl", "--user", "-u", UNIT+".service", "-b", "-n", "35",
+                                           "--no-pager", "-o", "cat"], env=env, timeout=5,
+                                          stderr=subprocess.DEVNULL, text=True).lower()
+        except (OSError, subprocess.SubprocessError):
+            log = ""
+        if any(x in log for x in ("headlessexception", "can't connect to x11", "cannot open display",
+                                  "no x11 display", "failed to connect to x server", "unable to open a display")):
+            return "Prism could not connect to the Gaming Mode display. The background app did not start."
+        if any(x in log for x in ("keyring", "org.freedesktop.secrets", "secret-tool")):
+            return "Prism did not start successfully; its log mentions the Linux keyring. Check the user journal."
+        state = self.unit_state(env)
+        if state in ("inactive", "failed", "deactivating"):
+            return "Prism's background service exited before connecting. Check its user journal."
+        return "Prism started but did not become ready. Check its user journal for the startup error."
+
     def launch(self):
         current = self.state()
         if current["status"] == "connected":
@@ -295,30 +385,42 @@ class Background:
             if not (Path(location) / "files/share/prism-decky-background").is_file():
                 raise RemoteError("Install Prism Flatpak Background Preview 1 first. Your older Flatpak will not be launched.")
             running = subprocess.check_output(["flatpak","ps","--columns=application"],env=env,timeout=8,stderr=subprocess.DEVNULL,text=True)
-            if APP in running.split():
-                # Do not activate the existing GUI or steal its database.
-                return self._wait()
-            command = ["systemd-run","--user","--collect","--unit="+UNIT]
-            # The user service normally inherits the current graphical session from the user manager.
-            for key in ("DISPLAY","WAYLAND_DISPLAY","XAUTHORITY","XDG_CURRENT_DESKTOP","XDG_SESSION_DESKTOP","GAMESCOPE_WAYLAND_DISPLAY","SteamDeck"):
+            if APP in running.split() or self.unit_state(env) in ("active", "activating", "reloading"):
+                return self._wait(env)
+            graphics = self.launch_graphics(env)
+            command = ["systemd-run","--user","--collect","--unit="+UNIT,"--property=Type=exec"]
+            # Remove inherited graphical variables absent from the selected session,
+            # particularly a stale XAUTHORITY. Only affect this transient unit.
+            missing = [key for key in self.GRAPHICS_KEYS if key not in graphics]
+            if missing:
+                command.append("--property=UnsetEnvironment="+" ".join(missing))
+            for key in ("HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
                 if env.get(key):
                     command.append("--setenv="+key+"="+env[key])
+            for key, value in graphics.items():
+                command.append("--setenv="+key+"="+value)
             command += ["/usr/bin/flatpak","run",APP,"--decky-background"]
             result = subprocess.run(command,env=env,timeout=10,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             if result.returncode:
                 raise RemoteError("Could not start the Prism user service. Check the systemd user journal.")
         except (OSError, subprocess.SubprocessError):
-            raise RemoteError("Install the background-compatible Prism Flatpak and try again.")
-        return self._wait()
+            raise RemoteError("Could not launch the installed background-compatible Flatpak.")
+        return self._wait(env, started=True)
 
-    def _wait(self):
+    def _wait(self, env=None, started=False):
         end = time.monotonic() + 35
+        check_at = time.monotonic() + 5
         while time.monotonic() < end:
             result = self.state()
             if result["status"] == "connected" and result.get("ready"):
                 return result
+            if started and env is not None and time.monotonic() >= check_at:
+                if self.unit_state(env) in ("inactive", "failed", "deactivating"):
+                    raise RemoteError(self.launch_failure(env))
+                check_at = time.monotonic() + 3
             time.sleep(.5)
-        raise RemoteError("Prism did not become ready. Check whether the Flatpak and your Linux keyring started in this session.")
+        raise RemoteError(self.launch_failure(env) if env is not None else
+                          "Prism is running but its player did not become ready.")
 
     def control(self, action, value=None):
         if action not in ACTIONS | {"like", "open", "hide", "quit"}:
