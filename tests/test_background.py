@@ -13,6 +13,8 @@ class Handler(socketserver.StreamRequestHandler):
         assert req["token"] == "b"*64
         if req["action"]=="search":
             out={"songs":[{"title":"Test","artist":"Example","s":{"id":"test"}}]}
+        elif req["action"]=="volume":
+            out={"ready":True,"volume":req["value"]}
         elif req["action"]=="library":
             out={"songs":[{"title":"Liked test"}],"playlists":[{"id":"local","title":"My tracks"}]}
         elif req["action"]=="playlist":
@@ -39,6 +41,13 @@ class BackgroundTests(unittest.TestCase):
         self.assertNotIn("private",str(result))
         self.assertEqual(self.client.control("play")["status"],"connected")
         self.assertEqual(self.client.control("quit")["status"],"idle")
+    def test_volume_single_request(self):
+        Handler.actions.clear()
+        self.assertEqual(self.client.control("volume", 55)["player"]["volume"],55)
+        self.assertEqual(Handler.actions,["volume"])
+        for invalid in (-1,101,None,True,5.5):
+            with self.assertRaises(RemoteError):self.client.control("volume",invalid)
+        self.assertEqual(Handler.actions,["volume"])
     def test_library_and_search(self):
         self.assertEqual(self.client.search("test")["songs"][0]["title"],"Test")
         self.client.play_result(0)

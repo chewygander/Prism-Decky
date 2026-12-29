@@ -428,7 +428,13 @@ class Background:
         if action == "quit":
             self._request("quit")
             return {"status":"idle"}
-        if action in ("hide","pause","next","previous","shuffle","repeat","seek","volume","like"):
+        # A volume adjustment can go straight to the authenticated bridge.
+        # No separate state round trip, and never starts the player.
+        if action == "volume":
+            if type(value) is not int or not 0 <= value <= 100:
+                raise RemoteError("Invalid playback value.")
+            return self._state(self._request(action, value=value))
+        if action in ("hide","pause","next","previous","shuffle","repeat","seek","like"):
             if self.state()["status"] != "connected":
                 raise RemoteError("Start Prism first.")
         else:

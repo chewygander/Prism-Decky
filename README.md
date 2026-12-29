@@ -25,3 +25,7 @@ Removed Open full Prism and Hide full Prism from the Decky panel because Gaming 
 ## Preview 5
 
 Volume responds immediately to controller input without disabling the slider or waiting for the bridge. Rapid adjustments coalesce into a single latest pending value; failed requests revert to the last confirmed volume. No launcher or Flatpak changes.
+
+## Preview 6
+
+Replaced the Steam slider with a direct controller volume stepper and progress meter. Focus either volume button, press left/right to adjust, or press select on the minus/plus button; touch buttons work too. Volume changes use one authenticated local bridge call rather than a preliminary state request. Uses Yigder’s original Prism icon from the native Linux package (resized for the plugin). The Flatpak and playback launcher are unchanged.
