@@ -1,4 +1,4 @@
-# Prism Decky 1.0.0
+# Prism Decky 1.0.1
 
 Unofficial Decky mini-player for Yigder's Prism Music. Requires the matching **Prism Flatpak Background Preview 1** from the `decky-background-preview` branch of chewygander/Prism. [Download the companion Flatpak and matching source](https://github.com/chewygander/Prism/releases/tag/v1.9.2-decky-background-preview.1) (original tested [Actions build](https://github.com/chewygander/Prism/actions/runs/52565197664)). It will not launch the older Flatpak.
 
@@ -37,3 +37,7 @@ Keep an acknowledged volume target displayed while Prism asynchronously publishe
 ## 1.0.0
 
 First stable plugin release. Same frontend and backend as the tested Preview 7, with updated version and release documentation only. Requires the matching Flatpak; the plugin does not install Prism itself. Prism artwork is from Yigder’s GPL-3.0-or-later project; see PRISM-ASSET-LICENSE.txt and the corresponding [original source](https://github.com/chewygander/Prism/tree/28e3e7c8e462f54f5d6cbc2bb3d8b6aa911494f0).
+
+## 1.0.1
+
+License-only follow-up to 1.0.0: Prism Decky is licensed under GNU GPL-3.0-or-later, at the author’s request. See LICENSE. The application and bridge are unchanged.

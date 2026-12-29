@@ -47,7 +47,7 @@ jobs:
           tag="v$VERSION"
           case "$VERSION" in
             *-preview.*) flags=(--prerelease --latest=false); notes="Experimental unofficial mini-player for Prism Music. Requires the matching Prism Flatpak Background Preview 1." ;;
-            1.0.0) flags=(--latest); notes="First stable Prism Decky plugin release, with the exact frontend/backend tested in Preview 7 on Bazzite Gaming Mode. Requires the matching unofficial Prism Flatpak Background Preview 1: https://github.com/chewygander/Prism/releases/tag/v1.9.2-decky-background-preview.1 . Install the ZIP via Decky Developer settings. No Flatpak changes for existing Preview 7 users. Controller navigation, background playback, search, library, queue, responsive volume and original Prism icon. SteamOS testing and Decky Store approval pending." ;;
+            1.0.0|1.0.1) flags=(--latest); notes="Stable Prism Decky plugin release (1.0.1 adds the GPL-3.0-or-later license), with the exact frontend/backend tested in Preview 7 on Bazzite Gaming Mode. Requires the matching unofficial Prism Flatpak Background Preview 1: https://github.com/chewygander/Prism/releases/tag/v1.9.2-decky-background-preview.1 . Install the ZIP via Decky Developer settings. No Flatpak changes for existing Preview 7 users. Controller navigation, background playback, search, library, queue, responsive volume and original Prism icon. SteamOS testing and Decky Store approval pending." ;;
             *) echo "Version not approved for publication by this workflow."; exit 0 ;;
           esac
           if gh release view "$tag" >/dev/null 2>&1; then
