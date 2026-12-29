@@ -149,7 +149,6 @@ function Content() {
         nav('library','Your playlists',()=>openLibrary('playlists'),busy),
         nav('heart','Liked songs',()=>openLibrary('liked'),busy),
         nav('queue','Play queue',()=>goto('queue'),busy,connected?String(p.queue.length)+(p.queue.length===12?'+':''):null),
-        nav('external','Open full Prism',()=>send('open'),busy),
         nav('settings','Playback options',()=>goto('options'),busy)
       ));
   }else if(page==='search'){
@@ -181,7 +180,6 @@ function Content() {
       h(Focusable,{className:'pm-seek'},
         h(DialogButton,{className:'pm-btn',onClick:()=>send('seek',Math.max(0,p.positionMs-15000)),disabled:busy||!p?.durationMs},'−15s'),
         h(DialogButton,{className:'pm-btn',onClick:()=>send('seek',Math.min(p.durationMs,p.positionMs+15000)),disabled:busy||!p?.durationMs},'+15s')),
-      nav('external','Hide full Prism',()=>send('hide'),busy||!connected),
       nav('stop','Stop Prism',()=>operate(()=>control('quit'),result=>{absorb(result);goto('home');}),busy||!connected));
   }
   return h('div',{className:'prism-mini'},h('style',null,css),body,alert);

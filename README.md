@@ -4,7 +4,7 @@ Experimental, unofficial Decky mini-player for Yigder's Prism Music. Requires th
 
 Install the matching Flatpak bundle with `flatpak install --user --bundle PATH_TO_BUNDLE` after quitting Prism. It updates the existing Flatpak app ID; the existing data and sign-in stay in the same place. Install the accompanying ZIP via Decky's developer settings. Both builds are experimental: keep Preview 3 and the original Decky ZIP for rollback. To roll back install the old bundle again (you may need to uninstall the app first, **without** --delete-data); reinstall the previous Decky ZIP.
 
-Open the panel in Gaming Mode. Play / resume automatically starts Prism without a visible window, as a transient systemd **user** service independent of the running game. If there is no saved queue, search or open Liked songs & playlists. Select a playlist and choose Play all or a track to start its queue. Open full Prism reveals the same running instance; Hide full Prism hides it again if started by Decky. Stop Prism quits it. Closing the QAM does not stop playback.
+Open the panel in Gaming Mode. Play / resume automatically starts Prism without a visible window, as a transient systemd **user** service independent of the running game. If there is no saved queue, search or open Your playlists or Liked songs. Select a playlist and choose Play all or a track to start its queue. Stop Prism (under Playback options) quits it. For the full app, stop the background player first and open Prism normally. Closing the QAM does not stop playback.
 
 No browser pairing or additional LAN port is needed. The bridge listens only on 127.0.0.1, uses a per-process random token in a mode-0600 file, and reuses Prism's own player and account. Normal Prism browser remote settings are unchanged. The existing keyring must be available to Prism in Gaming Mode; no credentials are copied or stored by the plugin.
 
@@ -17,3 +17,7 @@ Automatic launch now prefers the active Steam X11 display over stale Desktop Mod
 ## Preview 3
 
 A redesigned music panel with larger centered cover art, five compact playback controls, dedicated search/playlists/liked songs/queue pages, and a volume control. The Preview 2 Python backend and Flatpak are unchanged.
+
+## Preview 4
+
+Removed Open full Prism and Hide full Prism from the Decky panel because Gaming Mode does not reliably foreground a background-started window. Stop Prism remains in Playback options. No changes to the background launcher, bridge, or Flatpak.
