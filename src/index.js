@@ -3,11 +3,13 @@ import {ButtonItem, DialogButton, PanelSection, PanelSectionRow, TextField, Focu
 import {callable, definePlugin, useQuickAccessVisible} from '@decky/api';
 const h = React.createElement;
 const getState = callable('get_state');
-const discover = callable('discover');
-const pair = callable('pair');
+const search = callable('search');
+const library = callable('library');
+const playlist = callable('playlist');
+const playResult = callable('play_result');
+const playCollection = callable('play_collection');
 const control = callable('control');
 const jump = callable('jump');
-const forget = callable('forget');
 const clock = ms => {
   const s = Math.max(0, Math.floor((ms || 0) / 1000));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -23,8 +25,8 @@ const logo = () => h('span', {style:{fontSize:22, color:'#62d9ec'}}, '♫');
 
 function Content() {
   const [remote, setRemote] = useState({status:'loading'});
-  const [address, setAddress] = useState('');
-  const [code, setCode] = useState('');
+  const [query, setQuery] = useState('');
+  const [browse, setBrowse] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
@@ -41,7 +43,7 @@ function Content() {
       return;
     }
     setRemote(result);
-    if (result.address) setAddress(a => a || result.address);
+    if (result.message && result.status === 'connected') setMessage(result.message);
   }
   async function refresh() {
     if (pending.current || actionPending.current) return;
@@ -79,14 +81,21 @@ function Content() {
   const ready = remote.status === 'connected' && p;
   const connected = Boolean(ready);
 
+  const browsing = h(PanelSection,{title:'Music'},
+    row(h(TextField,{label:'Search songs or artists',value:query,placeholder:'Search Prism',onChange:e=>setQuery(e.target.value),disabled:busy})),
+    row(button('Search',()=>operate(()=>search(query),setBrowse),busy||!query.trim())),
+    row(button('Liked songs & playlists',()=>operate(library,setBrowse),busy)),
+    browse ? row(button('Close music browser',()=>setBrowse(null),busy)) : null,
+    browse?.playlists?.map(item=>h(PanelSectionRow,{key:'p'+item.index},button(item.title,()=>operate(()=>playlist(item.index),setBrowse),busy))),
+    browse?.songs?.length ? (browse.status==='results' ? row(caption('Search results')) : row(button('Play all',()=>operate(()=>playCollection(0)),busy))) : null,
+    browse?.songs?.map(item=>h(PanelSectionRow,{key:'s'+item.index},
+      button(item.title+' — '+item.artist,()=>operate(()=>browse.status==='results'?playResult(item.index):playCollection(item.index)),busy))),
+    browse && !browse.songs?.length && !browse.playlists?.length ? row(caption('No songs found.')) : null
+  );
   if (!connected) return h(PanelSection, {title:'Prism mini player'},
-    row(caption(remote.status === 'loading' ? 'Connecting…' : remote.message || 'Connect to Prism on this handheld.')),
-    row(caption('In Prism Settings, find Control from a browser and turn it on. Use its browser pairing code, not your phone sign-in code.')),
-    row(button('Find Prism on this handheld', () => operate(discover, r => {setAddress(r.address); setMessage('Found ' + r.name + '. Enter the pairing code.');}), busy)),
-    row(h(TextField,{label:'Prism address', value:address, placeholder:'http://192.168.x.x:47320', onChange:e=>setAddress(e.target.value), disabled:busy})),
-    row(h(TextField,{label:'Six-digit code', value:code, placeholder:'123456', onChange:e=>setCode(e.target.value.replace(/[^0-9 ]/g,'').slice(0,7)), disabled:busy})),
-    row(button('Pair with Prism', () => operate(() => pair(address, code), r => {setCode(''); absorb(r);}), busy || !address || code.replace(/ /g,'').length!==6)),
-    row(button('Retry connection', refresh, busy)),
+    row(caption(busy ? 'Starting Prism…' : 'Prism is ready to start in the background.')),
+    row(button('▶ Play / resume',()=>send('play'),busy)),
+    browsing,
     message ? row(caption(message,{color:'#f9cd8b'})) : null
   );
 
@@ -98,7 +107,7 @@ function Content() {
         : h('div',{style:{width:76,height:76,display:'grid',placeItems:'center',background:'#243c53',borderRadius:7,flexShrink:0}},logo()),
       h('div',{style:{minWidth:0}},
         h('div',{style:{fontWeight:700,fontSize:15,overflowWrap:'anywhere'}},song?.title || 'Nothing playing'),
-        caption(song?.artist || 'Choose a track in Prism'),
+        caption(song?.artist || 'Search for music below'),
         caption(p.buffering?'Buffering…':p.playing?'Playing':'Paused',{color:'#62d9ec',marginTop:6})
       )
     )),
@@ -121,8 +130,11 @@ function Content() {
               compact(['Repeat off','Repeat one','Repeat all'][p.repeat]||'Repeat','Cycle repeat',()=>send('repeat'),busy))),
     row(button(showQueue?'Hide upcoming tracks':'Up next ('+p.queue.length+(p.queue.length===12?'+':'')+')',()=>setShowQueue(v=>!v))),
     showQueue ? p.queue.map(q=>h(PanelSectionRow,{key:q.index},button(q.song.title+' — '+q.song.artist,()=>operate(()=>jump(q.index)),busy))) : null,
-    row(caption('Connected to Prism on this device. Keep Prism running.')),
-    row(button('Disconnect and revoke pairing',()=>operate(forget),busy)),
+    row(button(p.liked?'♥ Liked — unlike':'♡ Like current track',()=>send('like'),busy||!song)),
+    browsing,
+    row(button('Open full Prism',()=>send('open'),busy)),
+    row(button('Hide full Prism',()=>send('hide'),busy)),
+    row(button('Stop Prism',()=>send('quit'),busy)),
     message ? row(caption(message,{color:'#f9cd8b'})) : null
   );
 }

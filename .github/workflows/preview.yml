@@ -1,12 +1,12 @@
 name: Build and publish preview
 on:
   push:
-    branches: [main]
+    branches: [background-preview]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: prism-decky-preview
+  group: prism-decky-background-preview
   cancel-in-progress: false
 jobs:
   build:
@@ -34,11 +34,11 @@ jobs:
       - name: Upload test build
         uses: actions/upload-artifact@v7
         with:
-          name: Prism-Decky-preview
+          name: Prism-Decky-background-preview
           path: ${{ steps.package.outputs.archive }}
           if-no-files-found: error
       - name: Publish versioned pre-release once
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/background-preview'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
@@ -54,5 +54,5 @@ jobs:
           else
             gh release create "$tag" "$ARCHIVE" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "Prism Decky $VERSION" \
-              --notes "Experimental unofficial mini-player for Prism Music. Install the ZIP via Decky Developer settings. Requires Prism running with Control from a browser enabled. Automated mock tests pass; real Bazzite/Steam hardware testing is still needed. See the README for pairing instructions."
+              --notes "Experimental unofficial mini-player for Prism Music. Install the ZIP via Decky Developer settings. Requires the matching Prism Flatpak Background Preview 1. No browser pairing. Automated mock tests pass; real Bazzite/Steam hardware testing is still needed. See the README for installation and rollback."
           fi

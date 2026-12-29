@@ -213,10 +213,176 @@ class Client:
             raise RemoteError("Could not remove stored pairing.")
         return self.state()
 
+import json
+import os
+import pwd
+import re
+import socket
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+APP = "io.github.chewygander.Prism"
+UNIT = "prism-decky-background"
+LIMIT = 4 * 1024 * 1024
+
+class Background:
+    def __init__(self, path=None):
+        self.uid = os.getuid()
+        self.home = Path(pwd.getpwuid(self.uid).pw_dir)
+        self.path = Path(path) if path else self.home / ".var/app" / APP / "data/prism/decky-endpoint.json"
+        self.results = []
+        self.collection = []
+        self.playlists = []
+
+    def _request(self, action, **kwargs):
+        try:
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != self.uid or st.st_mode & 0o077:
+                    raise RemoteError("Prism's local connection file is not private.")
+                endpoint = json.loads(f.read(4096))
+            token, port = endpoint["token"], endpoint["port"]
+            if endpoint["version"] != 1 or not re.fullmatch(r"[0-9a-f]{64}", token) or type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError()
+            with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
+                sock.settimeout(30 if action in ("search", "library", "playlist") else 3)
+                sock.sendall(json.dumps({"token": token,"action":action,**kwargs}).encode() + b"\n")
+                with sock.makefile("rb") as stream:
+                    raw = stream.readline(LIMIT + 1)
+            if len(raw) > LIMIT or not raw.endswith(b"\n"):
+                raise ValueError()
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError()
+        except (OSError, ValueError, KeyError, TypeError):
+            raise RemoteError("Prism is not running or is still starting.")
+        if "error" in data:
+            raise RemoteError(str(data["error"])[:300])
+        return data
+
+    def _state(self, data):
+        p = player_summary(data)
+        p["liked"] = data.get("liked") is True
+        return {"status":"connected","player":p,"ready":data.get("ready") is True}
+
+    def state(self):
+        try:
+            return self._state(self._request("state"))
+        except RemoteError:
+            return {"status":"idle","message":"Play or search to start Prism in the background."}
+
+    def _env(self):
+        if self.uid == 0 or os.geteuid() == 0:
+            raise RemoteError("Prism Decky must run as the signed-in Linux user, not root.")
+        env = os.environ.copy()
+        runtime = Path("/run/user") / str(self.uid)
+        if not runtime.is_dir() or runtime.stat().st_uid != self.uid:
+            raise RemoteError("Your Linux user session is unavailable.")
+        env.update(HOME=str(self.home), XDG_RUNTIME_DIR=str(runtime),
+                   DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(runtime / "bus"))
+        return env
+
+    def launch(self):
+        current = self.state()
+        if current["status"] == "connected":
+            return self._wait()
+        env = self._env()
+        try:
+            location = subprocess.check_output(["flatpak","info","--show-location",APP],env=env,timeout=8,stderr=subprocess.DEVNULL,text=True).strip()
+            if not (Path(location) / "files/share/prism-decky-background").is_file():
+                raise RemoteError("Install Prism Flatpak Background Preview 1 first. Your older Flatpak will not be launched.")
+            running = subprocess.check_output(["flatpak","ps","--columns=application"],env=env,timeout=8,stderr=subprocess.DEVNULL,text=True)
+            if APP in running.split():
+                # Do not activate the existing GUI or steal its database.
+                return self._wait()
+            command = ["systemd-run","--user","--collect","--unit="+UNIT]
+            # The user service normally inherits the current graphical session from the user manager.
+            for key in ("DISPLAY","WAYLAND_DISPLAY","XAUTHORITY","XDG_CURRENT_DESKTOP","XDG_SESSION_DESKTOP","GAMESCOPE_WAYLAND_DISPLAY","SteamDeck"):
+                if env.get(key):
+                    command.append("--setenv="+key+"="+env[key])
+            command += ["/usr/bin/flatpak","run",APP,"--decky-background"]
+            result = subprocess.run(command,env=env,timeout=10,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            if result.returncode:
+                raise RemoteError("Could not start the Prism user service. Check the systemd user journal.")
+        except (OSError, subprocess.SubprocessError):
+            raise RemoteError("Install the background-compatible Prism Flatpak and try again.")
+        return self._wait()
+
+    def _wait(self):
+        end = time.monotonic() + 35
+        while time.monotonic() < end:
+            result = self.state()
+            if result["status"] == "connected" and result.get("ready"):
+                return result
+            time.sleep(.5)
+        raise RemoteError("Prism did not become ready. Check whether the Flatpak and your Linux keyring started in this session.")
+
+    def control(self, action, value=None):
+        if action not in ACTIONS | {"like", "open", "hide", "quit"}:
+            raise RemoteError("Unsupported playback action.")
+        if action == "quit":
+            self._request("quit")
+            return {"status":"idle"}
+        if action in ("hide","pause","next","previous","shuffle","repeat","seek","volume","like"):
+            if self.state()["status"] != "connected":
+                raise RemoteError("Start Prism first.")
+        else:
+            result = self.launch()
+            if action == "play" and not result["player"]["song"]:
+                return {**result,"message":"No saved track. Search or choose a playlist to start music."}
+        if action in ("seek","volume") and (type(value) is not int or not 0 <= value <= (100 if action == "volume" else 86400000)):
+            raise RemoteError("Invalid playback value.")
+        return self._state(self._request(action, value=value))
+
+    def jump(self, index):
+        if type(index) is not int or index < 0:
+            raise RemoteError("Invalid queue position.")
+        return self._state(self._request("jump", index=index))
+
+    @staticmethod
+    def _summaries(tracks):
+        return [{"index":i, **song_summary(song)} for i,song in enumerate(tracks) if isinstance(song,dict)]
+
+    def search(self, query):
+        if not isinstance(query,str) or not query.strip() or len(query)>300:
+            raise RemoteError("Enter a song or artist.")
+        self.launch()
+        self.results = self._request("search",query=query.strip()).get("songs",[])[:25]
+        return {"status":"results","songs":self._summaries(self.results)}
+
+    def library(self):
+        self.launch()
+        data = self._request("library")
+        self.collection = data.get("songs",[])[:150]
+        self.playlists = data.get("playlists",[])[:100]
+        return {"status":"library","songs":self._summaries(self.collection),
+                "playlists":[{"index":i,"title":str(p.get("title","Playlist"))[:300]} for i,p in enumerate(self.playlists)]}
+
+    def playlist(self,index):
+        if type(index) is not int or not 0 <= index < len(self.playlists):
+            raise RemoteError("Choose a playlist from your library.")
+        self.collection = self._request("playlist",id=self.playlists[index]["id"]).get("songs",[])[:150]
+        return {"status":"collection","songs":self._summaries(self.collection)}
+
+    def play_result(self,index,mode="now"):
+        if type(index) is not int or not 0 <= index < len(self.results) or mode not in ("now","next","later"):
+            raise RemoteError("Choose a valid search result.")
+        self.launch()
+        return self._state(self._request("playSong",song=self.results[index],mode=mode))
+
+    def play_collection(self,index):
+        if type(index) is not int or not 0 <= index < len(self.collection):
+            raise RemoteError("Choose a track from the current collection.")
+        return self._state(self._request("playCollection",index=index))
+
+
 class Plugin:
     async def _main(self):
         # Decky sets this to the user's plugin-specific settings directory.
-        self.client = Client(Path(os.environ["DECKY_PLUGIN_SETTINGS_DIR"]) / "pairing.json")
+        self.client = Background()
         self.lock = asyncio.Lock()
 
     async def _run(self, method, *args):
@@ -231,17 +397,23 @@ class Plugin:
     async def get_state(self):
         return await self._run("state")
 
-    async def discover(self):
-        return await self._run("discover")
-
-    async def pair(self, address, code):
-        return await self._run("pair", address, code)
-
     async def control(self, action, value=None):
         return await self._run("control", action, value)
 
     async def jump(self, index):
         return await self._run("jump", index)
 
-    async def forget(self):
-        return await self._run("forget")
+    async def search(self, query):
+        return await self._run("search", query)
+
+    async def library(self):
+        return await self._run("library")
+
+    async def playlist(self, index):
+        return await self._run("playlist", index)
+
+    async def play_result(self, index, mode="now"):
+        return await self._run("play_result", index, mode)
+
+    async def play_collection(self, index):
+        return await self._run("play_collection", index)

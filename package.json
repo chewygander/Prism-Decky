@@ -1,6 +1,6 @@
 {
   "name": "prism-decky",
-  "version": "0.1.0-preview.1",
+  "version": "0.2.0-preview.1",
   "description": "Unofficial Prism Music mini player for Decky",
   "type": "module",
   "scripts": {"build": "rollup -c"},
