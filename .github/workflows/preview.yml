@@ -1,0 +1,58 @@
+name: Build and publish preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: prism-decky-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test bridge
+        run: python3 -m unittest discover -s tests -v
+      - name: Build and smoke-test the dependency-free preview
+        run: |
+          python3 build-preview.py
+          node --check dist/index.js
+          node tests/test_frontend.mjs
+      - name: Package plugin
+        id: package
+        run: |
+          python3 package-preview.py
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=Prism-Decky-$version.zip" >> "$GITHUB_OUTPUT"
+      - name: Upload test build
+        uses: actions/upload-artifact@v7
+        with:
+          name: Prism-Decky-preview
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+      - name: Publish versioned pre-release once
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          tag="v$VERSION"
+          case "$VERSION" in
+            *-preview.*) ;;
+            *) echo "Only preview versions are published by this workflow."; exit 0 ;;
+          esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; not overwriting its assets."
+          else
+            gh release create "$tag" "$ARCHIVE" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Prism Decky $VERSION" \
+              --notes "Experimental unofficial mini-player for Prism Music. Install the ZIP via Decky Developer settings. Requires Prism running with Control from a browser enabled. Automated mock tests pass; real Bazzite/Steam hardware testing is still needed. See the README for pairing instructions."
+          fi

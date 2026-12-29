@@ -1,0 +1,10 @@
+{
+  "name": "Prism Decky",
+  "author": "chewygander",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["music", "media", "prism"],
+    "description": "Unofficial mini player for Prism Music, using its paired Web Remote."
+  }
+}
