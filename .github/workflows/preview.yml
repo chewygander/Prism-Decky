@@ -1,4 +1,4 @@
-name: Build and publish preview
+name: Build and publish Prism Decky
 on:
   push:
     branches: [background-preview]
@@ -37,7 +37,7 @@ jobs:
           name: Prism-Decky-background-preview
           path: ${{ steps.package.outputs.archive }}
           if-no-files-found: error
-      - name: Publish versioned pre-release once
+      - name: Publish versioned release once
         if: github.ref == 'refs/heads/background-preview'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,13 +46,14 @@ jobs:
         run: |
           tag="v$VERSION"
           case "$VERSION" in
-            *-preview.*) ;;
-            *) echo "Only preview versions are published by this workflow."; exit 0 ;;
+            *-preview.*) flags=(--prerelease --latest=false); notes="Experimental unofficial mini-player for Prism Music. Requires the matching Prism Flatpak Background Preview 1." ;;
+            1.0.0) flags=(--latest); notes="First stable Prism Decky plugin release, with the exact frontend/backend tested in Preview 7 on Bazzite Gaming Mode. Requires the matching unofficial Prism Flatpak Background Preview 1: https://github.com/chewygander/Prism/releases/tag/v1.9.2-decky-background-preview.1 . Install the ZIP via Decky Developer settings. No Flatpak changes for existing Preview 7 users. Controller navigation, background playback, search, library, queue, responsive volume and original Prism icon. SteamOS testing and Decky Store approval pending." ;;
+            *) echo "Version not approved for publication by this workflow."; exit 0 ;;
           esac
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; not overwriting its assets."
           else
-            gh release create "$tag" "$ARCHIVE" --target "$GITHUB_SHA" --prerelease --latest=false \
+            gh release create "$tag" "$ARCHIVE" --target "$GITHUB_SHA" "${flags[@]}" \
               --title "Prism Decky $VERSION" \
-              --notes "Experimental unofficial mini-player for Prism Music. Install the ZIP via Decky Developer settings. Requires the matching Prism Flatpak Background Preview 1. No browser pairing. Automated mock tests pass; real Bazzite/Steam hardware testing is still needed. See the README for installation and rollback."
+              --notes "$notes"
           fi
