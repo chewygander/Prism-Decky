@@ -7,7 +7,7 @@ bridge = """// Preview adapter for the Decky Loader API v2, based on the public 
 // Source: https://github.com/SteamDeckHomebrew/loader-api/tree/v1.1.3
 const React = SP_REACT;
 const {useState,useEffect,useRef} = React;
-const {ButtonItem,DialogButton,PanelSection,PanelSectionRow,TextField,Focusable} = DFL;
+const {ButtonItem,DialogButton,PanelSection,PanelSectionRow,TextField,Focusable,SliderField} = DFL;
 const connector = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!connector) throw new Error("Decky API unavailable");
 let loader;

@@ -1,28 +1,68 @@
 import assert from 'node:assert/strict';
-const calls = [];
-globalThis.SP_REACT = {
-  createElement: (type, props, ...children) => ({type, props, children}),
-  useState: initial => [initial,()=>{}],
-  useEffect: ()=>{},
-  useRef: current => ({current})
+const calls=[];
+const invoked=[];
+let slots=[],refs=[],si=0,ri=0;
+const track={title:'Example track',artist:'Example artist',art:null};
+const player={song:track,positionMs:25000,durationMs:100000,playing:false,buffering:false,volume:70,shuffle:false,repeat:0,liked:false,canPrevious:true,canNext:true,queue:[{index:1,song:{title:'Next example',artist:'Example artist'}}]};
+const connected={status:'connected',player,ready:true};
+globalThis.SP_REACT={
+  Fragment:'Fragment',
+  createElement:(type,props,...children)=>({type,props:props||{},children}),
+  useState:initial=>{const i=si++;if(!(i in slots))slots[i]=initial;return [slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},
+  useEffect:()=>{},
+  useRef:current=>{const i=ri++;return refs[i]??(refs[i]={current});}
 };
-globalThis.DFL = Object.fromEntries(['ButtonItem','DialogButton','PanelSection','PanelSectionRow','TextField','Focusable'].map(x=>[x,x]));
-globalThis.window = {
-  __DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit: {
-    connect(version,name) {
-      assert.equal(version,2); assert.equal(name,'Prism Decky');
-      return {callable: route => {calls.push(route); return async()=>({});},useQuickAccessVisible:()=>true};
-    }
+globalThis.DFL=Object.fromEntries(['ButtonItem','DialogButton','PanelSection','PanelSectionRow','TextField','Focusable','SliderField'].map(x=>[x,x]));
+globalThis.window={__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit:{
+  connect(version,name){
+    assert.equal(version,2);assert.equal(name,'Prism Decky');
+    return {callable:route=>{calls.push(route);return async(...args)=>{
+      invoked.push([route,...args]);
+      if(route==='library')return {status:'library',songs:[{index:0,...track}],playlists:[{index:0,title:'Examples'}]};
+      if(route==='playlist'||route==='search')return {status:'results',songs:[{index:0,...track}]};
+      return connected;
+    };},useQuickAccessVisible:()=>true};
   }
-};
-const {default: factory} = await import('../dist/index.js');
-const plugin = factory();
+}};
+const {default:factory}=await import('../dist/index.js');
+const plugin=factory();
 assert.equal(plugin.name,'Prism Decky');
 assert.equal(typeof plugin.content.type,'function');
-const initial = plugin.content.type();
-assert.equal(initial.type,'PanelSection');
-assert.ok(calls.includes('get_state'));
-assert.ok(calls.includes('search'));
-assert.ok(calls.includes('control'));
-assert.ok(calls.includes('jump'));
-console.log('Frontend bundle initializes with a mocked Decky API and renders background player.');
+const render=()=>{si=ri=0;return plugin.content.type();};
+const walk=(node,fn)=>{if(!node)return;if(Array.isArray(node)){for(const v of node)walk(v,fn);return;}if(typeof node==='object'){fn(node);walk(node.children,fn);}};
+const find=(node,pred)=>{let match;walk(node,x=>{if(!match&&pred(x))match=x;});return match;};
+const byLabel=(node,label)=>find(node,x=>x.props?.['aria-label']===label);
+const pause=()=>new Promise(r=>setImmediate(r));
+let ui=render();
+assert.equal(ui.props.className,'prism-mini');
+assert.ok(byLabel(ui,'Play / resume'));
+assert.equal(byLabel(ui,'Play / resume').props.disabled,false);
+byLabel(ui,'Play / resume').props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['control','play',null]);
+ui=render();
+assert.ok(byLabel(ui,'Play'));
+assert.ok(byLabel(ui,'Your playlists'));
+byLabel(ui,'Your playlists').props.onClick();await pause();
+ui=render();
+assert.ok(byLabel(ui,'Examples'));
+byLabel(ui,'Examples').props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['playlist',0]);
+ui=render();
+const songButton=find(ui,x=>x.type==='DialogButton'&&x.props.className==='pm-btn pm-nav'&&JSON.stringify(x).includes('Example track'));
+assert.ok(songButton);songButton.props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['play_collection',0]);
+ui=render();
+byLabel(ui,'Liked songs').props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['library']);
+ui=render();byLabel(ui,'Back').props.onClick();
+ui=render();byLabel(ui,'Search music').props.onClick();
+ui=render();find(ui,x=>x.type==='TextField').props.onChange({target:{value:'example'}});
+ui=render();find(ui,x=>x.type==='DialogButton'&&x.props.className?.includes('pm-action')).props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['search','example']);
+ui=render();find(ui,x=>x.type==='DialogButton'&&x.props.className==='pm-btn pm-nav'&&JSON.stringify(x).includes('Example track')).props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['play_result',0]);
+ui=render();byLabel(ui,'Play queue').props.onClick();
+ui=render();find(ui,x=>x.type==='DialogButton'&&JSON.stringify(x).includes('Next example')).props.onClick();await pause();
+assert.deepEqual(invoked.at(-1),['jump',1]);
+assert.ok(calls.includes('get_state')&&calls.includes('control'));
+console.log('Frontend: background play, separate playlists, liked songs, search, and queue routes passed.');

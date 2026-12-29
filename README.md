@@ -13,3 +13,7 @@ Automated protocol and UI smoke tests are not Steam hardware tests. Test desktop
 ## Preview 2
 
 Automatic launch now prefers the active Steam X11 display over stale Desktop Mode variables. Startup errors identify display, keyring, or service-exit problems without exposing the raw journal. The matching Flatpak Background Preview 1 is unchanged. If launching still fails, after the attempt run `journalctl --user -u prism-decky-background.service -b -n 40 --no-pager` in Konsole. Redact personal information before sharing.
+
+## Preview 3
+
+A redesigned music panel with larger centered cover art, five compact playback controls, dedicated search/playlists/liked songs/queue pages, and a volume control. The Preview 2 Python backend and Flatpak are unchanged.
